@@ -533,10 +533,15 @@ private fun MessageList(state: ChatState, subagentActions: SubagentActions) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var follow by remember { mutableStateOf(true) }
+    // Follow stops only when the user scrolls back, and resumes once the end is in view. The list's
+    // own jump to the end is a scroll too (isScrollInProgress is set while canScrollForward is still
+    // true), so keying on "scrolling" alone turned following off by itself and showed the jump button
+    // on a chat that was already at the bottom.
     LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }.collect { (scrolling, canFwd) ->
-            if (scrolling) follow = !canFwd
-        }
+        snapshotFlow { Triple(listState.isScrollInProgress, listState.canScrollForward, listState.lastScrolledBackward) }
+            .collect { (scrolling, canFwd, back) ->
+                if (!canFwd) follow = true else if (scrolling && back) follow = false
+            }
     }
     // Keys already on screen when the chat opened (history) appear at once; only items that
     // arrive afterwards fade and rise in. Kept for the list's lifetime, so scrolling an item out

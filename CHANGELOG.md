@@ -21,6 +21,12 @@ request number.
 
 ## Unreleased
 
+- **Chat**: opening a chat no longer shows the *Jump to latest* button while it is already at the
+  bottom, and the chat keeps following a streaming reply. The list's own scroll to the end was
+  mistaken for you scrolling away, which could stop it following new text.
+- **Tables in replies**: columns are measured with the real font, so a word is never split across
+  two lines ("Workspac / e"), on tablets and with a larger system font size. Long sentences in a cell
+  still wrap, and a wide table still scrolls sideways.
 - **Bridge**: a malformed request body (not JSON, or not an object) is answered with `400
   invalid_json` instead of an internal error on every route that reads one (notes, blueprints,
   Memory Library, extras, PC monitor tracking).
