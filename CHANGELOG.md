@@ -19,7 +19,7 @@ request number.
   subagents (#12), share to Hermes (#15), message search (#16), subagent output and steer (#17)
   and bridge metrics (#18).
 
-## Unreleased
+## v1.50.0
 
 - **Chat**: opening a chat no longer shows the *Jump to latest* button while it is already at the
   bottom, and the chat keeps following a streaming reply. The list's own scroll to the end was
@@ -27,11 +27,11 @@ request number.
 - **Tables in replies**: columns are measured with the real font, so a word is never split across
   two lines ("Workspac / e"), on tablets and with a larger system font size. Long sentences in a cell
   still wrap, and a wide table still scrolls sideways.
-- **Bridge**: a malformed request body (not JSON, or not an object) is answered with `400
-  invalid_json` instead of an internal error on every route that reads one (notes, blueprints,
-  Memory Library, extras, PC monitor tracking).
-- **Bridge**: a live-socket frame with odd field shapes (array params, a non-text config key) is
-  refused with a JSON-RPC error instead of dropping the phone's whole connection.
+- **Bridge** (update the PC bridge to get these): a malformed request body (not JSON, or not an
+  object) is answered with `400 invalid_json` instead of an internal error on every route that reads
+  one (notes, blueprints, Memory Library, extras, PC monitor tracking), and a live-socket frame with
+  odd field shapes (array params, a non-text config key) is refused with a JSON-RPC error instead of
+  dropping the phone's whole connection.
 
 ## v1.49.0
 
