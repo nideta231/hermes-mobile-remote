@@ -109,14 +109,17 @@ def inspect_frame(raw: str, max_bytes: int, allowed_profiles: Iterable[str] = ()
     if not isinstance(method, str) or method not in ALLOWED_METHODS or method in refused_methods:
         return Verdict(None, _error(rid, -32601, f"Method not available from the phone: {method}"), "method")
     params = frame.get("params")
+    if params is not None and not isinstance(params, dict):
+        # Every RPC the phone uses takes named params; anything else would only trip the checks below.
+        return Verdict(None, _error(rid, -32602, "params must be an object"), "params")
     if isinstance(params, dict) and params.get("profile") is not None:
         try:
             resolve_profile(params["profile"] if isinstance(params["profile"], str) else "?", allowed_profiles)
         except ProfileRefused as exc:
             return Verdict(None, _error(rid, -32602, str(exc)), "profile")
     if method == "config.set":
-        key = (params or {}).get("key") if isinstance(params, dict) else None
-        if key not in ALLOWED_CONFIG_KEYS or key in refused_config_keys:
+        key = (params or {}).get("key")
+        if not isinstance(key, str) or key not in ALLOWED_CONFIG_KEYS or key in refused_config_keys:
             return Verdict(None, _error(rid, -32602, f"config key not available from the phone: {key}"), "config_key")
     if method == "subagent.steer" and (problem := _steer_text_problem(params)):
         return Verdict(None, _error(rid, -32602, problem), "steer_text")
@@ -393,7 +396,9 @@ class Relay:
                     if method in ("session.create", "session.resume") and isinstance(rid, (int, str)):
                         asked[rid] = method
                     elif method == "session.close":
-                        sessions.discard((verdict.frame.get("params") or {}).get("session_id"))
+                        sid = (verdict.frame.get("params") or {}).get("session_id")
+                        if isinstance(sid, str):
+                            sessions.discard(sid)
                     stats.from_phone(verdict.frame)
                     await upstream.send(verdict.forward)
 
@@ -407,7 +412,7 @@ class Relay:
                     ready = text
                 if _is_probe_frame(text) is not None:
                     continue  # the answer to a probe sent while parked: the bridge's, not the phone's
-                if asked and '"result"' in text:
+                if asked and ('"result"' in text or '"error"' in text):
                     _note_session(text, asked, sessions)
                 stats.from_hermes(text)
                 await phone.send_text(text)

@@ -19,6 +19,14 @@ request number.
   subagents (#12), share to Hermes (#15), message search (#16), subagent output and steer (#17)
   and bridge metrics (#18).
 
+## Unreleased
+
+- **Bridge**: a malformed request body (not JSON, or not an object) is answered with `400
+  invalid_json` instead of an internal error on every route that reads one (notes, blueprints,
+  Memory Library, extras, PC monitor tracking).
+- **Bridge**: a live-socket frame with odd field shapes (array params, a non-text config key) is
+  refused with a JSON-RPC error instead of dropping the phone's whole connection.
+
 ## v1.49.0
 
 - **Display settings** (*Settings > App > Appearance*): *Tool & thought display* switches between

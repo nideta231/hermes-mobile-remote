@@ -37,6 +37,7 @@ Every non-loopback request, and every WebSocket upgrade, has to pass these check
    request's header, never in the URL.
 
 - REST errors always come back as `{"error": {"code", "message", ...}}`.
+- A body that is not valid JSON, or not a JSON object, is `400 invalid_json`.
 - Limits: 240 REST requests/min per device; request bodies up to 1 MB (chunked bodies are refused
   with 411). On the socket: 600 frames/min from the phone and 16 MB per frame.
 

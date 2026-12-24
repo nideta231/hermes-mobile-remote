@@ -295,6 +295,24 @@ def test_frame_filter():
     assert json.loads(check_frame("not json", 1000)[1])["error"]["code"] == -32700
 
 
+def test_frame_filter_survives_odd_shapes():
+    """A frame with unhashable or non-object fields is refused with an error, never an exception
+    that would drop the phone's whole live connection."""
+    for params in ([1, 2], "x", 5, {"key": ["model"]}, {"key": {"a": 1}}, {"key": None}):
+        ok, err = check_frame(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "config.set", "params": params}), 1000)
+        assert ok is None and json.loads(err)["error"]["code"] == -32602, params
+    ok, err = check_frame(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "session.close", "params": [1]}), 1000)
+    assert ok is None and json.loads(err)["error"]["code"] == -32602
+
+
+def test_note_session_forgets_failed_requests():
+    from hermes_remote_bridge.relay import _note_session
+    asked, sessions = {1: "session.create", 2: "session.resume"}, set()
+    _note_session(json.dumps({"jsonrpc": "2.0", "id": 1, "error": {"code": 1, "message": "no"}}), asked, sessions)
+    _note_session(json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"session_id": "s2"}}), asked, sessions)
+    assert asked == {} and sessions == {"s2"}
+
+
 def test_frame_filter_checks_the_profile_a_call_names():
     def frame(profile):
         return json.dumps({"jsonrpc": "2.0", "id": 9, "method": "session.create", "params": {"profile": profile}})

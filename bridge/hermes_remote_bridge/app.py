@@ -82,6 +82,21 @@ class ApiError(Exception):
         self.status, self.code, self.message, self.extra = status, code, message, extra
 
 
+async def _json_object(request: Request, *, empty_ok: bool = False) -> dict:
+    """The request body as a JSON object, or a 400 the phone can show. A malformed body is the
+    caller's mistake, never an internal error (500) with a traceback in the bridge log."""
+    raw = await request.body()
+    if not raw.strip() and empty_ok:
+        return {}
+    try:
+        body = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        raise ApiError(400, "invalid_json", "Request body is not valid JSON") from None
+    if not isinstance(body, dict):
+        raise ApiError(400, "invalid_json", "Expected a JSON object")
+    return body
+
+
 def _check_id(value: str, what: str) -> str:
     if not ID_RE.match(value):
         raise ApiError(400, "invalid_id", f"Invalid {what}")
@@ -666,7 +681,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.post("/v1/notes")
     async def create_note(request: Request, _: Device = Depends(device_auth)):
         _notes_on()
-        body = await request.json()
+        body = await _json_object(request)
         return (await asyncio.to_thread(note_store.create, **(body if isinstance(body, dict) else {}))).to_dict()
 
     @app.get("/v1/notes/{note_id}")
@@ -678,7 +693,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     async def update_note(note_id: str, request: Request, _: Device = Depends(device_auth)):
         _notes_on()
         _note(note_id)
-        body = await request.json()
+        body = await _json_object(request)
         return (await asyncio.to_thread(note_store.update, note_id, **(body if isinstance(body, dict) else {}))).to_dict()
 
     @app.delete("/v1/notes/{note_id}")
@@ -718,7 +733,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     async def blueprint_defaults(request: Request, device: Device = Depends(device_auth)):
         """Global board settings: every board that has no choice of its own follows them."""
         _bp_on()
-        body = await request.json()
+        body = await _json_object(request)
         body = dict(body) if isinstance(body, dict) else {}
         text = body.pop("instructions", None)  # global agent instructions (every board without its own)
         try:
@@ -741,7 +756,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.post("/v1/blueprints/{pid}")
     async def create_blueprint(pid: str, request: Request, device: Device = Depends(device_auth)):
         _bp_on()
-        body = await request.json() if (await request.body()) else {}
+        body = await _json_object(request, empty_ok=True)
         body = body if isinstance(body, dict) else {}
         try:
             doc = await asyncio.to_thread(bp_store.create, pid, str(body.get("name") or "")[:200], body.get("path") or None)
@@ -755,7 +770,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.post("/v1/blueprints/{pid}/ops")
     async def blueprint_ops(pid: str, request: Request, _: Device = Depends(device_auth)):
         _bp_on()
-        body = await request.json()
+        body = await _json_object(request)
         ops = body.get("ops") if isinstance(body, dict) else None
         _bp(pid)
         try:
@@ -1162,7 +1177,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.post("/v1/library/install")
     async def library_install(request: Request, device: Device = Depends(device_auth)):
         _lib_on(); _admin_on()
-        body = await request.json() if await request.body() else {}
+        body = await _json_object(request, empty_ok=True)
         if not (isinstance(body, dict) and body.get("accept") is True):
             raise ApiError(400, "consent_needed", "Show the install plan and send accept: true")
         audit_event({"event": "library_install", "device": device.id})
@@ -1177,7 +1192,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.post("/v1/library/enable")
     async def library_enable(request: Request, profile: str | None = Depends(profile_param)):
         _lib_on(); _admin_on()
-        body = await request.json() if await request.body() else {}
+        body = await _json_object(request, empty_ok=True)
         body = body if isinstance(body, dict) else {}
         audit_event({"event": "library_enable", "device": request.state.device.id, "profile": _lib_name(profile)})
         return await _lib_call(lib_mod.enable, cfg.hermes_bin, cfg.hermes_home, _lib_name(profile),
@@ -1193,7 +1208,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.post("/v1/library/remove")
     async def library_remove(request: Request, device: Device = Depends(device_auth)):
         _lib_on(); _admin_on()
-        body = await request.json() if await request.body() else {}
+        body = await _json_object(request, empty_ok=True)
         purge = isinstance(body, dict) and body.get("purge") is True
         audit_event({"event": "library_remove", "device": device.id, "purge": purge})
         return await _lib_call(lib_mod.remove, cfg.hermes_bin, cfg.hermes_home, purge=purge, p=lib_paths)
@@ -1216,7 +1231,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.put("/v1/library/settings")
     async def library_settings(request: Request, profile: str | None = Depends(profile_param)):
         _lib_on()
-        body = await request.json()
+        body = await _json_object(request)
         if not isinstance(body, dict):
             raise ApiError(400, "invalid", "Expected a JSON object")
         values = {}
@@ -1245,7 +1260,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.post("/v1/library/memories")
     async def library_add(request: Request, profile: str | None = Depends(profile_param)):
         _lib_on()
-        b = await request.json()
+        b = await _json_object(request)
         if not isinstance(b, dict):
             raise ApiError(400, "invalid", "Expected a JSON object")
         store = await _lib_ready(profile)
@@ -1265,7 +1280,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.patch("/v1/library/memories/{mid}")
     async def library_update(mid: int, request: Request, profile: str | None = Depends(profile_param)):
         _lib_on()
-        b = await request.json()
+        b = await _json_object(request)
         if not isinstance(b, dict):
             raise ApiError(400, "invalid", "Expected a JSON object")
         store = await _lib_ready(profile)
@@ -1289,7 +1304,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.post("/v1/library/merge")
     async def library_merge(request: Request, profile: str | None = Depends(profile_param)):
         _lib_on()
-        b = await request.json()
+        b = await _json_object(request)
         if not (isinstance(b, dict) and isinstance(b.get("keep"), int) and isinstance(b.get("drop"), int)):
             raise ApiError(400, "invalid", "keep and drop must be memory ids")
         store = await _lib_ready(profile)
@@ -1298,7 +1313,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.post("/v1/library/links")
     async def library_link(request: Request, profile: str | None = Depends(profile_param)):
         _lib_on()
-        b = await request.json()
+        b = await _json_object(request)
         if not (isinstance(b, dict) and isinstance(b.get("src"), int) and isinstance(b.get("dst"), int)):
             raise ApiError(400, "invalid", "src and dst must be memory ids")
         store = await _lib_ready(profile)
@@ -1311,7 +1326,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     async def library_recall(request: Request, profile: str | None = Depends(profile_param)):
         """Test recall: what Hermes would get before answering this message, with the score parts."""
         _lib_on()
-        b = await request.json()
+        b = await _json_object(request)
         if not isinstance(b, dict) or not isinstance(b.get("query"), str):
             raise ApiError(400, "invalid", "query is required")
         scopes = [x for x in (b.get("scopes") or []) if isinstance(x, str)][:5]
@@ -1631,7 +1646,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     @app.put("/v1/extras")
     async def set_extras(request: Request, device: Device = Depends(device_auth)):
         """Switch additional features on/off for this PC, e.g. {"monitor": false}. Off stops them on the PC too."""
-        body = await request.json() if await request.body() else {}
+        body = await _json_object(request, empty_ok=True)
         try:
             state, changed = extras.set(body if isinstance(body, dict) else {})
         except ValueError as exc:
@@ -1697,7 +1712,7 @@ def create_app(cfg: Config, *, locator: BackendLocator | None = None, tailnet: T
     async def set_monitor_tracking(request: Request, device: Device = Depends(device_auth)):
         """Turn monitor groups on/off (e.g. {"network": false}); off groups are not read at all."""
         m = need_monitor()
-        body = await request.json()
+        body = await _json_object(request)
         try:
             cur = await off_loop(m.set_tracking, body if isinstance(body, dict) else {})
         except ValueError as exc:
