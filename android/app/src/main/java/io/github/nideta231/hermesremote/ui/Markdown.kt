@@ -39,6 +39,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -262,19 +264,45 @@ private fun CodeBlock(block: MdBlock.Code) {
     }
 }
 
-/** Column width from its longest cell, capped so a long cell wraps instead of making one giant column. */
-internal fun columnWidthDp(cells: List<String>): Int {
-    val longest = cells.maxOfOrNull { plainLength(it) } ?: 0
-    return (longest * 7.2f + 22f).toInt().coerceIn(56, 240)
-}
+/**
+ * A table column's width in dp: the widest cell on one line, capped at [maxDp] so a long sentence
+ * wraps, but never narrower than the longest single word (up to [hardMaxDp]) so "Workspace" is
+ * never broken into "Workspac / e". Widths are measured with the real font, so a larger system
+ * font size grows the column instead of splitting words.
+ */
+internal fun columnWidth(naturalDp: Float, longestWordDp: Float, minDp: Float = 56f, maxDp: Float = 240f, hardMaxDp: Float = 320f): Float =
+    maxOf(naturalDp.coerceIn(minDp, maxDp), minOf(longestWordDp, hardMaxDp))
 
-private fun plainLength(cell: String) = cell.replace("**", "").replace("`", "").length
+private val TABLE_CELL_PAD_H = 9.dp
+
+@Composable
+private fun tableCellStyle() = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
 
 @Composable
 private fun MarkdownTable(table: MdBlock.Table, onLink: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val widths = remember(table) {
-        table.header.indices.map { c -> columnWidthDp(listOf(table.header[c]) + table.rows.map { it[c] }).dp }
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = tableCellStyle()
+    val widths = remember(table, density, style) {
+        fun widthDp(text: AnnotatedString, header: Boolean): Float = with(density) {
+            measurer.measure(text, style.copy(fontWeight = if (header) FontWeight.SemiBold else null), softWrap = false, maxLines = 1)
+                .size.width.toDp().value
+        }
+        table.header.indices.map { c ->
+            val cells = listOf(true to table.header[c]) + table.rows.map { false to it.getOrElse(c) { "" } }
+            var natural = 0f
+            var word = 0f
+            for ((header, cell) in cells) {
+                val shown = inline(cell)
+                natural = maxOf(natural, widthDp(shown, header))
+                // The two longest words by letters are enough to find the widest one.
+                shown.text.split(Regex("\\s+")).sortedByDescending { it.length }.take(2)
+                    .forEach { word = maxOf(word, widthDp(AnnotatedString(it), header)) }
+            }
+            val pad = TABLE_CELL_PAD_H.value * 2 + 1f  // +1: rounding never wraps the widest cell
+            columnWidth(natural + pad, word + pad).dp
+        }
     }
     val shape = RoundedCornerShape(8.dp)
     // Wide tables scroll sideways inside the bubble instead of squeezing every column to a letter.
@@ -308,14 +336,14 @@ private fun TableRow(cells: List<String>, align: List<CellAlign>, widths: List<a
             if (c > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(colors.outline))
             Text(
                 inline(cell, onLink),
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                style = tableCellStyle(),
                 fontWeight = if (header) FontWeight.SemiBold else null,
                 textAlign = when (align.getOrNull(c)) {
                     CellAlign.Center -> TextAlign.Center
                     CellAlign.End -> TextAlign.End
                     else -> TextAlign.Start
                 },
-                modifier = Modifier.width(widths[c]).padding(horizontal = 9.dp, vertical = 7.dp),
+                modifier = Modifier.width(widths[c]).padding(horizontal = TABLE_CELL_PAD_H, vertical = 7.dp),
             )
         }
     }
