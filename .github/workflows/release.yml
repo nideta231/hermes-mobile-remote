@@ -40,7 +40,9 @@ jobs:
 
       - name: Unit tests
         working-directory: android
-        run: ./gradlew --no-daemon testReleaseUnitTest
+        # Debug variant: the screen tests (Robolectric) need the Compose test activity, which only the
+        # debug manifest carries. Same sources as the release APK built below.
+        run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Build signed APK
         working-directory: android
