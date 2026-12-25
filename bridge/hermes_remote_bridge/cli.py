@@ -338,6 +338,7 @@ def cmd_pair(cfg: Config, args: argparse.Namespace) -> None:
     device, token = store.pair(args.name, replace=getattr(args, "replace", False))
     urls = [args.url] if args.url else _bridge_urls(cfg)
     payload = pairing_payload(device, token, urls, cfg.tls_dir)
+    uri = pairing_uri(payload)
     if args.token_file:  # non-interactive use; never print the token
         fd = os.open(args.token_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as fh:
@@ -347,7 +348,7 @@ def cmd_pair(cfg: Config, args: argparse.Namespace) -> None:
     if args.qr_png:
         fd = os.open(args.qr_png, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as fh:
-            fh.write(qr_png(pairing_uri(payload)))
+            fh.write(qr_png(uri))
         print(f"Paired {device.name} ({device.id}); QR written to {args.qr_png} (delete it after scanning)")
         return
     print(f"Paired device {device.name!r} (id {device.id}).")
